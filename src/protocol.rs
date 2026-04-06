@@ -59,6 +59,8 @@ const SNI: u32 = 449;
 const P2P_STARDUST: u32 = 277; // Deprecated
 const WEBRTC: u32 = 281;
 const HTTP_PATH: u32 = 481;
+const SNOWSTORM_PROTOCOL_CODE: u32 = 0x00_0F_01;
+const SNOWFLAKE_PROTOCOL_CODE: u32 = 0x00_0F_02;
 
 /// Type-alias for how multi-addresses use `Multihash`.
 ///
@@ -130,6 +132,8 @@ pub enum Protocol<'a> {
     P2pStardust,
     WebRTC,
     HttpPath(Cow<'a, str>),
+    Snowstorm,
+    Snowflake(Cow<'a, str>),
 }
 
 impl<'a> Protocol<'a> {
@@ -282,6 +286,11 @@ impl<'a> Protocol<'a> {
                 let s = iter.next().ok_or(Error::InvalidProtocolString)?;
                 let decoded = percent_encoding::percent_decode(s.as_bytes()).decode_utf8()?;
                 Ok(Protocol::HttpPath(decoded))
+            }
+            "snowstorm" => Ok(Protocol::Snowstorm),
+            "snowflake" => {
+                let value = iter.next().ok_or(Error::InvalidProtocolString)?;
+                Ok(Protocol::Snowflake(Cow::Borrowed(value)))
             }
             unknown => Err(Error::UnknownProtocolString(unknown.to_string())),
         }
@@ -472,6 +481,13 @@ impl<'a> Protocol<'a> {
                     rest,
                 ))
             }
+            SNOWSTORM_PROTOCOL_CODE => Ok((Protocol::Snowstorm, input)),
+            SNOWFLAKE_PROTOCOL_CODE => {
+                let (n, input) = decode::usize(input)?;
+                let (data, rest) = split_at(n, input)?;
+                let value = str::from_utf8(data)?;
+                Ok((Protocol::Snowflake(Cow::Borrowed(value)), rest))
+            }
             _ => Err(Error::UnknownProtocolId(id)),
         }
     }
@@ -625,6 +641,13 @@ impl<'a> Protocol<'a> {
                 w.write_all(encode::usize(bytes.len(), &mut encode::usize_buffer()))?;
                 w.write_all(bytes)?
             }
+            Protocol::Snowstorm => w.write_all(encode::u32(SNOWSTORM_PROTOCOL_CODE, &mut buf))?,
+            Protocol::Snowflake(value) => {
+                w.write_all(encode::u32(SNOWFLAKE_PROTOCOL_CODE, &mut buf))?;
+                let bytes = value.as_bytes();
+                w.write_all(encode::usize(bytes.len(), &mut encode::usize_buffer()))?;
+                w.write_all(bytes)?
+            }
         }
         Ok(())
     }
@@ -673,6 +696,8 @@ impl<'a> Protocol<'a> {
             P2pStardust => P2pStardust,
             WebRTC => WebRTC,
             HttpPath(cow) => HttpPath(Cow::Owned(cow.into_owned())),
+            Snowstorm => Snowstorm,
+            Snowflake(cow) => Snowflake(Cow::Owned(cow.into_owned())),
         }
     }
 
@@ -721,6 +746,8 @@ impl<'a> Protocol<'a> {
             P2pStardust => "p2p-stardust",
             WebRTC => "webrtc",
             HttpPath(_) => "http-path",
+            Snowstorm => "snowstorm",
+            Snowflake(_) => "snowflake",
         }
     }
 }
@@ -783,6 +810,7 @@ impl fmt::Display for Protocol<'_> {
                     percent_encoding::percent_encode(s.as_bytes(), PATH_SEGMENT_ENCODE_SET);
                 write!(f, "/{encoded}")
             }
+            Snowflake(value) => write!(f, "/{value}"),
             _ => Ok(()),
         }
     }

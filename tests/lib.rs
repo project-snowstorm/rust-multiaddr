@@ -96,7 +96,7 @@ impl Arbitrary for Ma {
 struct Proto(Protocol<'static>);
 
 impl Proto {
-    const IMPL_VARIANT_COUNT: u8 = 40;
+    const IMPL_VARIANT_COUNT: u8 = 42;
 }
 
 impl Arbitrary for Proto {
@@ -173,6 +173,8 @@ impl Arbitrary for Proto {
             37 => Proto(P2pStardust),
             38 => Proto(WebRTC),
             39 => Proto(HttpPath(Cow::Owned(SubString::arbitrary(g).0))),
+            40 => Proto(Snowstorm),
+            41 => Proto(Snowflake(Cow::Owned(SubString::arbitrary(g).0))),
             _ => panic!("outside range"),
         }
     }
@@ -501,6 +503,13 @@ fn construct_success() {
             Certhash(Multihash::from_bytes(&decoded).unwrap()),
         ],
     );
+    ma_valid("/snowstorm", "811E", vec![Snowstorm]);
+    ma_valid(
+        "/snowflake/my_id",
+        "821E056D795F6964",
+        vec![Snowflake(Cow::Borrowed("my_id"))],
+    );
+    ma_valid("/snowflake/", "821E00", vec![Snowflake(Cow::Borrowed(""))]);
 }
 
 #[test]
@@ -547,6 +556,8 @@ fn construct_fail() {
         "/ip4/127.0.0.1/udp/1234/webrtc-direct/certhash",
         "/ip4/127.0.0.1/udp/1234/webrtc-direct/certhash/b2uaraocy6yrdblb4sfptaddgimjmmp", // 1 character missing from certhash
         "/tcp/1234/http/http-path/a/b",
+        "/snowflake",
+        "/snowstorm/value",
     ];
 
     for address in &addresses {
@@ -759,6 +770,28 @@ fn protocol_stack() {
         }
         assert_eq!(ps, toks);
     }
+
+    assert_eq!(
+        Multiaddr::from_str("/snowstorm")
+            .unwrap()
+            .protocol_stack()
+            .collect::<Vec<_>>(),
+        vec!["snowstorm"]
+    );
+    assert_eq!(
+        Multiaddr::from_str("/snowflake/my_id")
+            .unwrap()
+            .protocol_stack()
+            .collect::<Vec<_>>(),
+        vec!["snowflake"]
+    );
+    assert_eq!(
+        Multiaddr::from_str("/snowflake/")
+            .unwrap()
+            .protocol_stack()
+            .collect::<Vec<_>>(),
+        vec!["snowflake"]
+    );
 }
 
 // Assert all `Protocol` variants are covered
