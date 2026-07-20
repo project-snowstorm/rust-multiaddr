@@ -96,7 +96,7 @@ impl Arbitrary for Ma {
 struct Proto(Protocol<'static>);
 
 impl Proto {
-    const IMPL_VARIANT_COUNT: u8 = 42;
+    const IMPL_VARIANT_COUNT: u8 = 43;
 }
 
 impl Arbitrary for Proto {
@@ -175,6 +175,7 @@ impl Arbitrary for Proto {
             39 => Proto(HttpPath(Cow::Owned(SubString::arbitrary(g).0))),
             40 => Proto(Snowstorm),
             41 => Proto(Snowflake(Cow::Owned(SubString::arbitrary(g).0))),
+            42 => Proto(WasmTransport(Cow::Owned(SubString::arbitrary(g).0))),
             _ => panic!("outside range"),
         }
     }
@@ -510,6 +511,12 @@ fn construct_success() {
         vec![Snowflake(Cow::Borrowed("my_id"))],
     );
     ma_valid("/snowflake/", "821E00", vec![Snowflake(Cow::Borrowed(""))]);
+    ma_valid(
+        "/wasmt/my_id",
+        "831E056D795F6964",
+        vec![WasmTransport(Cow::Borrowed("my_id"))],
+    );
+    ma_valid("/wasmt/", "831E00", vec![WasmTransport(Cow::Borrowed(""))]);
 }
 
 #[test]
@@ -558,6 +565,7 @@ fn construct_fail() {
         "/tcp/1234/http/http-path/a/b",
         "/snowflake",
         "/snowstorm/value",
+        "/wasmt",
     ];
 
     for address in &addresses {
