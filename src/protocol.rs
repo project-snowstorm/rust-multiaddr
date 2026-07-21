@@ -61,6 +61,7 @@ const WEBRTC: u32 = 281;
 const HTTP_PATH: u32 = 481;
 const SNOWSTORM_PROTOCOL_CODE: u32 = 0x00_0F_01;
 const SNOWFLAKE_PROTOCOL_CODE: u32 = 0x00_0F_02;
+const WASM_TRANSPORT_PROTOCOL_CODE: u32 = 0x00_0F_03;
 
 /// Type-alias for how multi-addresses use `Multihash`.
 ///
@@ -134,6 +135,12 @@ pub enum Protocol<'a> {
     HttpPath(Cow<'a, str>),
     Snowstorm,
     Snowflake(Cow<'a, str>),
+    /// `/wasmt/<name>[@<params-b64>]` — dial through a broker-distributed WASM
+    /// transport module. `<name>` is the manifest module name; the optional
+    /// `@<params-b64>` suffix is a base64url(JSON) per-route parameter
+    /// override, kept as part of the same string so the protocol composes
+    /// like `Snowflake` does.
+    WasmTransport(Cow<'a, str>),
 }
 
 impl<'a> Protocol<'a> {
@@ -291,6 +298,10 @@ impl<'a> Protocol<'a> {
             "snowflake" => {
                 let value = iter.next().ok_or(Error::InvalidProtocolString)?;
                 Ok(Protocol::Snowflake(Cow::Borrowed(value)))
+            }
+            "wasmt" => {
+                let value = iter.next().ok_or(Error::InvalidProtocolString)?;
+                Ok(Protocol::WasmTransport(Cow::Borrowed(value)))
             }
             unknown => Err(Error::UnknownProtocolString(unknown.to_string())),
         }
@@ -488,6 +499,12 @@ impl<'a> Protocol<'a> {
                 let value = str::from_utf8(data)?;
                 Ok((Protocol::Snowflake(Cow::Borrowed(value)), rest))
             }
+            WASM_TRANSPORT_PROTOCOL_CODE => {
+                let (n, input) = decode::usize(input)?;
+                let (data, rest) = split_at(n, input)?;
+                let value = str::from_utf8(data)?;
+                Ok((Protocol::WasmTransport(Cow::Borrowed(value)), rest))
+            }
             _ => Err(Error::UnknownProtocolId(id)),
         }
     }
@@ -648,6 +665,12 @@ impl<'a> Protocol<'a> {
                 w.write_all(encode::usize(bytes.len(), &mut encode::usize_buffer()))?;
                 w.write_all(bytes)?
             }
+            Protocol::WasmTransport(value) => {
+                w.write_all(encode::u32(WASM_TRANSPORT_PROTOCOL_CODE, &mut buf))?;
+                let bytes = value.as_bytes();
+                w.write_all(encode::usize(bytes.len(), &mut encode::usize_buffer()))?;
+                w.write_all(bytes)?
+            }
         }
         Ok(())
     }
@@ -698,6 +721,7 @@ impl<'a> Protocol<'a> {
             HttpPath(cow) => HttpPath(Cow::Owned(cow.into_owned())),
             Snowstorm => Snowstorm,
             Snowflake(cow) => Snowflake(Cow::Owned(cow.into_owned())),
+            WasmTransport(cow) => WasmTransport(Cow::Owned(cow.into_owned())),
         }
     }
 
@@ -748,6 +772,7 @@ impl<'a> Protocol<'a> {
             HttpPath(_) => "http-path",
             Snowstorm => "snowstorm",
             Snowflake(_) => "snowflake",
+            WasmTransport(_) => "wasmt",
         }
     }
 }
@@ -811,6 +836,7 @@ impl fmt::Display for Protocol<'_> {
                 write!(f, "/{encoded}")
             }
             Snowflake(value) => write!(f, "/{value}"),
+            WasmTransport(value) => write!(f, "/{value}"),
             _ => Ok(()),
         }
     }
