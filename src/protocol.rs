@@ -62,6 +62,8 @@ const HTTP_PATH: u32 = 481;
 const SNOWSTORM_PROTOCOL_CODE: u32 = 0x00_0F_01;
 const SNOWFLAKE_PROTOCOL_CODE: u32 = 0x00_0F_02;
 const WASM_TRANSPORT_PROTOCOL_CODE: u32 = 0x00_0F_03;
+/// Snowstorm's peer id component, in place of libp2p's `/p2p`: the same peer id bytes.
+const PID_PROTOCOL_CODE: u32 = 0x00_0F_04;
 
 /// Type-alias for how multi-addresses use `Multihash`.
 ///
@@ -141,6 +143,9 @@ pub enum Protocol<'a> {
     /// override, kept as part of the same string so the protocol composes
     /// like `Snowflake` does.
     WasmTransport(Cow<'a, str>),
+    /// `/pid/<peer id>`: the peer a Snowstorm address reaches, as libp2p's `/p2p` names it, in
+    /// Snowstorm's own component (the route grammar's `pid`).
+    Pid(PeerId),
 }
 
 impl<'a> Protocol<'a> {
@@ -302,6 +307,13 @@ impl<'a> Protocol<'a> {
             "wasmt" => {
                 let value = iter.next().ok_or(Error::InvalidProtocolString)?;
                 Ok(Protocol::WasmTransport(Cow::Borrowed(value)))
+            }
+            "pid" => {
+                let s = iter.next().ok_or(Error::InvalidProtocolString)?;
+                let decoded = multibase::Base::Base58Btc.decode(s)?;
+                let peer_id =
+                    PeerId::from_bytes(&decoded).map_err(|e| Error::ParsingError(Box::new(e)))?;
+                Ok(Protocol::Pid(peer_id))
             }
             unknown => Err(Error::UnknownProtocolString(unknown.to_string())),
         }
@@ -505,6 +517,16 @@ impl<'a> Protocol<'a> {
                 let value = str::from_utf8(data)?;
                 Ok((Protocol::WasmTransport(Cow::Borrowed(value)), rest))
             }
+            PID_PROTOCOL_CODE => {
+                let (n, input) = decode::usize(input)?;
+                let (data, rest) = split_at(n, input)?;
+                Ok((
+                    Protocol::Pid(
+                        PeerId::from_bytes(data).map_err(|e| Error::ParsingError(Box::new(e)))?,
+                    ),
+                    rest,
+                ))
+            }
             _ => Err(Error::UnknownProtocolId(id)),
         }
     }
@@ -671,6 +693,12 @@ impl<'a> Protocol<'a> {
                 w.write_all(encode::usize(bytes.len(), &mut encode::usize_buffer()))?;
                 w.write_all(bytes)?
             }
+            Protocol::Pid(peer_id) => {
+                w.write_all(encode::u32(PID_PROTOCOL_CODE, &mut buf))?;
+                let bytes = peer_id.to_bytes();
+                w.write_all(encode::usize(bytes.len(), &mut encode::usize_buffer()))?;
+                w.write_all(&bytes)?
+            }
         }
         Ok(())
     }
@@ -722,6 +750,7 @@ impl<'a> Protocol<'a> {
             Snowstorm => Snowstorm,
             Snowflake(cow) => Snowflake(Cow::Owned(cow.into_owned())),
             WasmTransport(cow) => WasmTransport(Cow::Owned(cow.into_owned())),
+            Pid(a) => Pid(a),
         }
     }
 
@@ -773,6 +802,7 @@ impl<'a> Protocol<'a> {
             Snowstorm => "snowstorm",
             Snowflake(_) => "snowflake",
             WasmTransport(_) => "wasmt",
+            Pid(_) => "pid",
         }
     }
 }
@@ -803,7 +833,7 @@ impl fmt::Display for Protocol<'_> {
                 let s = BASE32.encode(addr.hash());
                 write!(f, "/{}:{}", s.to_lowercase(), addr.port())
             }
-            P2p(c) => write!(f, "/{}", multibase::Base::Base58Btc.encode(c.to_bytes())),
+            P2p(c) | Pid(c) => write!(f, "/{}", multibase::Base::Base58Btc.encode(c.to_bytes())),
             Sctp(port) => write!(f, "/{port}"),
             Tcp(port) => write!(f, "/{port}"),
             Udp(port) => write!(f, "/{port}"),

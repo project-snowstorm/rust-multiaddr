@@ -96,7 +96,7 @@ impl Arbitrary for Ma {
 struct Proto(Protocol<'static>);
 
 impl Proto {
-    const IMPL_VARIANT_COUNT: u8 = 43;
+    const IMPL_VARIANT_COUNT: u8 = 44;
 }
 
 impl Arbitrary for Proto {
@@ -176,6 +176,7 @@ impl Arbitrary for Proto {
             40 => Proto(Snowstorm),
             41 => Proto(Snowflake(Cow::Owned(SubString::arbitrary(g).0))),
             42 => Proto(WasmTransport(Cow::Owned(SubString::arbitrary(g).0))),
+            43 => Proto(Pid(PId::arbitrary(g).0)),
             _ => panic!("outside range"),
         }
     }
@@ -511,6 +512,12 @@ fn construct_success() {
         vec![Snowflake(Cow::Borrowed("my_id"))],
     );
     ma_valid("/snowflake/", "821E00", vec![Snowflake(Cow::Borrowed(""))]);
+    // Snowstorm's peer id component: `/p2p`'s bytes under its own code.
+    ma_valid(
+        "/pid/QmcgpsyWgH8Y8ajJz1Cu72KnS5uo2Aa2LpzU7kinSupNKC",
+        "841E221220D52EBB89D85B02A284948203A62FF28389C57C9F42BEEC4EC20DB76A68911C0B",
+        vec![Pid(peer_id("QmcgpsyWgH8Y8ajJz1Cu72KnS5uo2Aa2LpzU7kinSupNKC"))],
+    );
     ma_valid(
         "/wasmt/my_id",
         "831E056D795F6964",
